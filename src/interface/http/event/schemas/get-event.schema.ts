@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const getEventSchema = z.object({
   query: z.object({
-    limit: z.coerce.number().int().positive(),
+    limit: z.coerce.number().int().positive().optional(),
   }),
 });
 

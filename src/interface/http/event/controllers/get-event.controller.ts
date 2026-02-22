@@ -14,7 +14,7 @@ export function getEventController(
     try {
       const parsed = parseRequest(req);
       const result = dependencies.getEventUseCase.execute({
-        limit: parsed.query.limit,
+        limit: parsed.query.limit ?? 50,
       });
 
       res.status(200).json(result);

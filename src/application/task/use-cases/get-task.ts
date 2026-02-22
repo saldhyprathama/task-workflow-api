@@ -1,3 +1,4 @@
+import { NotFoundError } from "../../../shared/app-error";
 import {
   GetTaskRequest,
   GetTaskResponse,
@@ -15,9 +16,10 @@ export class GetTaskUseCase {
     this.taskRepository = dependencies.taskRepository;
   }
 
-  execute(request: GetTaskRequest): TaskWithTimeline | null {
+  execute(request: GetTaskRequest): TaskWithTimeline {
     const task = this.taskRepository.findByIdWithTimeline(request);
 
+    if (!task) throw new NotFoundError("Task not found");
     return task;
   }
 }
