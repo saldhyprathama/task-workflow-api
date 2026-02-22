@@ -16,6 +16,8 @@ import { TaskStateMachine } from "./domain/task/services/task-state.machine";
 import { TaskEventRepository } from "./infrastructure/repositories/task-event-repository";
 import { GetTaskUseCase } from "./application/task/use-cases/get-task";
 import { ListTasksUseCase } from "./application/task/use-cases/list-task";
+import { createEventRoutes } from "./interface/http/event/routes";
+import { GetEventUseCase } from "./application/event/use-cases/get-event";
 
 export function createApp(db: Database.Database): express.Application {
   initializeDatabase(db);
@@ -66,6 +68,10 @@ export function createApp(db: Database.Database): express.Application {
     taskRepository,
   });
 
+  const getEventUseCase = new GetEventUseCase({
+    taskEventRepository,
+  });
+
   app.get("/health", (req, res) => {
     res.status(200).json({ status: "ok" });
   });
@@ -77,6 +83,9 @@ export function createApp(db: Database.Database): express.Application {
       transitionTaskUseCase,
       getTaskUseCase,
       listTasksUseCase,
+    }),
+    createEventRoutes({
+      getEventUseCase,
     })
   );
 
