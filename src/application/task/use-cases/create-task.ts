@@ -1,7 +1,14 @@
 import { Task } from "../../../domain/task/entities";
 import { TaskPriority } from "../../../domain/task/value-objects";
+import { ConflictError } from "../../../shared/app-error";
 import { Clock } from "../../../shared/clock";
 import { IdGenerator } from "../../../shared/id-generator";
+import { TransactionManagerPort } from "../../../shared/transaction-manager.port";
+import {
+  IdempotencyRecord,
+  IdempotencyRepositoryPort,
+} from "../../idempotency/ports/idempotency-repository.port";
+import { RequestHasher } from "../../idempotency/servides/request-hasher";
 import {
   CreateTaskRequest,
   CreateTaskResponse,
@@ -11,6 +18,9 @@ import { TaskRepositoryPort } from "../ports/task-repository.port";
 
 interface CreateTaskUseCaseDependencies {
   taskRepository: TaskRepositoryPort;
+  idempotencyRepository: IdempotencyRepositoryPort;
+  transactionManager: TransactionManagerPort;
+  requestHasher: RequestHasher;
   idGenerator: IdGenerator;
   clock: Clock;
 }
@@ -18,11 +28,17 @@ export class CreateTaskUseCase {
   private readonly taskRepository: TaskRepositoryPort;
   private readonly idGenerator: IdGenerator;
   private readonly clock: Clock;
+  private readonly transactionManager: TransactionManagerPort;
+  private readonly requestHasher: RequestHasher;
+  private readonly idempotencyRepository: IdempotencyRepositoryPort;
 
   constructor(dependencies: CreateTaskUseCaseDependencies) {
     this.taskRepository = dependencies.taskRepository;
     this.idGenerator = dependencies.idGenerator;
     this.clock = dependencies.clock;
+    this.transactionManager = dependencies.transactionManager;
+    this.requestHasher = dependencies.requestHasher;
+    this.idempotencyRepository = dependencies.idempotencyRepository;
   }
 
   private toCreateTaskResponse(task: Task): CreateTaskResponse {
@@ -40,12 +56,44 @@ export class CreateTaskUseCase {
     };
   }
 
+  private parseExistingRecord(
+    record: IdempotencyRecord,
+    requestHash: string
+  ): CreateTaskResult {
+    if (record.requestHash !== requestHash) {
+      throw new ConflictError(
+        "Idempotency-Key already used with different request payload"
+      );
+    }
+
+    return {
+      statusCode: record.responseStatus,
+      data: JSON.parse(record.responseBody) as CreateTaskResponse,
+      idempotentReplay: true,
+    };
+  }
+
   execute(request: CreateTaskRequest): CreateTaskResult {
     const priority = request.priority ?? TaskPriority.MEDIUM;
     const normalizedReqPayload = {
       title: request.title.trim(),
       priority,
     };
+
+    const requestHash = request.idempotencyKey
+      ? this.requestHasher.hash(normalizedReqPayload)
+      : null;
+
+    if (request.idempotencyKey && requestHash) {
+      const existing = this.idempotencyRepository.findByKey(
+        request.tenantId,
+        request.idempotencyKey
+      );
+
+      if (existing) {
+        return this.parseExistingRecord(existing, requestHash);
+      }
+    }
 
     const task = Task.create({
       taskId: this.idGenerator.generate(),
@@ -59,8 +107,31 @@ export class CreateTaskUseCase {
     const response = this.toCreateTaskResponse(task);
 
     try {
-      this.taskRepository.create(task);
+      this.transactionManager.runInTransaction(() => {
+        this.taskRepository.create(task);
+
+        if (request.idempotencyKey && requestHash) {
+          this.idempotencyRepository.save({
+            idempotencyKey: request.idempotencyKey,
+            tenantId: request.tenantId,
+            requestHash,
+            responseStatus: 201,
+            responseBody: JSON.stringify(response),
+          });
+        }
+      });
     } catch (error) {
+      if (request.idempotencyKey && requestHash) {
+        const existing = this.idempotencyRepository.findByKey(
+          request.tenantId,
+          request.idempotencyKey
+        );
+
+        if (existing) {
+          return this.parseExistingRecord(existing, requestHash);
+        }
+      }
+
       throw error;
     }
 
