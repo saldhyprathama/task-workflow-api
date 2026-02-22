@@ -11,6 +11,8 @@ import { SystemClock } from "./shared/clock";
 import { createTaskRoutes } from "./interface/http/task/routes";
 import { errorHandler } from "./interface/http/error-handler";
 import { AssignTaskUseCase } from "./application/task/use-cases/assign-task";
+import { TransitionTaskUseCase } from "./application/task/use-cases/transition-task";
+import { TaskStateMachine } from "./domain/task/services/task-state.machine";
 
 export function createApp(db: Database.Database): express.Application {
   initializeDatabase(db);
@@ -23,6 +25,7 @@ export function createApp(db: Database.Database): express.Application {
   const requestHasher = new Sha256RequestHasher();
   const idGenerator = new UuidGenerator();
   const clock = new SystemClock();
+  const stateMachine = new TaskStateMachine();
 
   const createTaskUseCase = new CreateTaskUseCase({
     taskRepository,
@@ -40,6 +43,14 @@ export function createApp(db: Database.Database): express.Application {
     clock,
   });
 
+  const transitionTaskUseCase = new TransitionTaskUseCase({
+    taskRepository,
+    transactionManager,
+    stateMachine,
+    idGenerator,
+    clock,
+  });
+
   app.get("/health", (req, res) => {
     res.status(200).json({ status: "ok" });
   });
@@ -48,6 +59,7 @@ export function createApp(db: Database.Database): express.Application {
     createTaskRoutes({
       createTaskUseCase,
       assignTaskUseCase,
+      transitionTaskUseCase,
     })
   );
 

@@ -16,8 +16,19 @@ export interface AssignTaskWithVersionInput {
   updatedAt: string;
 }
 
+export interface TransitionTaskWithVersionInput {
+  tenantId: string;
+  workspaceId: string;
+  taskId: string;
+  toState: "NEW" | "IN_PROGRESS" | "DONE" | "CANCELLED";
+  expectedVersion: number;
+  nextVersion: number;
+  updatedAt: string;
+}
+
 export interface TaskRepositoryPort {
   create(task: Task): void;
   findById(input: FindTaskByIdInput): Task | null;
   assignWithVersion(input: AssignTaskWithVersionInput): boolean;
+  transitionWithVersion(input: TransitionTaskWithVersionInput): boolean;
 }

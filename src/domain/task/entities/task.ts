@@ -78,4 +78,19 @@ export class Task {
       updatedAt: now,
     });
   }
+
+  transitionTo(toState: TaskState, now: string): Task {
+    return new Task({
+      taskId: this.taskId,
+      tenantId: this.tenantId,
+      workspaceId: this.workspaceId,
+      title: this.title,
+      priority: this.priority,
+      state: toState,
+      assigneeId: this.assigneeId,
+      version: this.version + 1,
+      createdAt: this.createdAt,
+      updatedAt: now,
+    });
+  }
 }

@@ -3,6 +3,7 @@ import {
   AssignTaskWithVersionInput,
   FindTaskByIdInput,
   TaskRepositoryPort,
+  TransitionTaskWithVersionInput,
 } from "../../application/task/ports/task-repository.port";
 import { Task } from "../../domain/task/entities";
 import { TaskState } from "../../domain/task/value-objects";
@@ -125,6 +126,32 @@ export class TaskRepository implements TaskRepositoryPort {
       input.expectedVersion,
       TaskState.NEW,
       TaskState.IN_PROGRESS
+    );
+
+    return result.changes === 1;
+  }
+
+  transitionWithVersion(input: TransitionTaskWithVersionInput): boolean {
+    const statement = this.db.prepare(`
+        UPDATE tasks
+        SET
+            state = ?,
+            version = ?,
+            updated_at = ?
+        WHERE tenant_id = ?
+            AND workspace_id = ?
+            AND task_id = ?
+            AND version = ?
+    `);
+
+    const result = statement.run(
+      input.toState,
+      input.nextVersion,
+      input.updatedAt,
+      input.tenantId,
+      input.workspaceId,
+      input.taskId,
+      input.expectedVersion
     );
 
     return result.changes === 1;
