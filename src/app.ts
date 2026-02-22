@@ -1,15 +1,39 @@
 import Database from "better-sqlite3";
 import express from "express";
 import { initializeDatabase } from "./infrastructure/db";
+import { CreateTaskUseCase } from "./application/task/use-cases/create-task";
+import { TaskRepository } from "./infrastructure/repositories/task-repository";
+import { UuidGenerator } from "./shared/id-generator";
+import { SystemClock } from "./shared/clock";
+import { createTaskRoutes } from "./interface/http/task/routes";
+import { errorHandler } from "./interface/http/error-handler";
 
 export function createApp(db: Database.Database): express.Application {
   initializeDatabase(db);
   const app = express();
   app.use(express.json());
 
+  const taskRepository = new TaskRepository(db);
+  const idGenerator = new UuidGenerator();
+  const clock = new SystemClock();
+
+  const createTaskUseCase = new CreateTaskUseCase({
+    taskRepository,
+    idGenerator,
+    clock,
+  });
+
   app.get("/health", (req, res) => {
     res.status(200).json({ status: "ok" });
   });
+
+  app.use(
+    createTaskRoutes({
+      createTaskUseCase,
+    })
+  );
+
+  app.use(errorHandler);
 
   return app;
 }
