@@ -46,6 +46,62 @@ class TaskRepository {
         `);
         statement.run(task.taskId, task.tenantId, task.workspaceId, task.title, task.priority, task.state, task.assigneeId, task.version, task.createdAt, task.updatedAt);
     }
+    list(input) {
+        const whereClauses = ["workspace_id = ?"];
+        const params = [input.workspaceId];
+        if (input.tenantId) {
+            whereClauses.push("tenant_id = ?");
+            params.push(input.tenantId);
+        }
+        if (input.state) {
+            whereClauses.push("state = ?");
+            params.push(input.state);
+        }
+        if (input.priority) {
+            whereClauses.push("priority = ?");
+            params.push(input.priority);
+        }
+        if (input.assigneeId) {
+            whereClauses.push("assignee_id = ?");
+            params.push(input.assigneeId);
+        }
+        if (input.cursor) {
+            whereClauses.push("(created_at < ? OR (created_at = ? AND task_id < ?))");
+            params.push(input.cursor.createdAt, input.cursor.createdAt, input.cursor.taskId);
+        }
+        const statement = this.db.prepare(`
+      SELECT
+        task_id,
+        tenant_id,
+        workspace_id,
+        title,
+        priority,
+        state,
+        assignee_id,
+        version,
+        created_at,
+        updated_at
+      FROM tasks
+      WHERE ${whereClauses.join(" AND ")}
+      ORDER BY created_at DESC, task_id DESC
+      LIMIT ?
+    `);
+        const rows = statement.all(...params, input.limit + 1);
+        const hasMore = rows.length > input.limit;
+        const pagedRows = hasMore ? rows.slice(0, input.limit) : rows;
+        const tasks = pagedRows.map((row) => this.mapRowToTask(row));
+        const lastRow = pagedRows[pagedRows.length - 1];
+        const nextCursor = hasMore && lastRow
+            ? {
+                createdAt: lastRow.created_at,
+                taskId: lastRow.task_id,
+            }
+            : null;
+        return {
+            tasks,
+            nextCursor,
+        };
+    }
     findById(input) {
         const statement = this.db.prepare(`
         SELECT

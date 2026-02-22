@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS idx_tasks_tenant_workspace
   ON tasks(tenant_id, workspace_id);
 
+CREATE INDEX IF NOT EXISTS idx_tasks_tenant_workspace_created
+  ON tasks(tenant_id, workspace_id, created_at DESC, task_id DESC);
+
 CREATE TABLE IF NOT EXISTS task_events (
   event_id      TEXT PRIMARY KEY,
   task_id       TEXT NOT NULL,

@@ -15,6 +15,7 @@ import { TransitionTaskUseCase } from "./application/task/use-cases/transition-t
 import { TaskStateMachine } from "./domain/task/services/task-state.machine";
 import { TaskEventRepository } from "./infrastructure/repositories/task-event-repository";
 import { GetTaskUseCase } from "./application/task/use-cases/get-task";
+import { ListTasksUseCase } from "./application/task/use-cases/list-task";
 
 export function createApp(db: Database.Database): express.Application {
   initializeDatabase(db);
@@ -61,6 +62,10 @@ export function createApp(db: Database.Database): express.Application {
     taskRepository,
   });
 
+  const listTasksUseCase = new ListTasksUseCase({
+    taskRepository,
+  });
+
   app.get("/health", (req, res) => {
     res.status(200).json({ status: "ok" });
   });
@@ -71,6 +76,7 @@ export function createApp(db: Database.Database): express.Application {
       assignTaskUseCase,
       transitionTaskUseCase,
       getTaskUseCase,
+      listTasksUseCase,
     })
   );
 

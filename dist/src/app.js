@@ -20,6 +20,7 @@ const transition_task_1 = require("./application/task/use-cases/transition-task"
 const task_state_machine_1 = require("./domain/task/services/task-state.machine");
 const task_event_repository_1 = require("./infrastructure/repositories/task-event-repository");
 const get_task_1 = require("./application/task/use-cases/get-task");
+const list_task_1 = require("./application/task/use-cases/list-task");
 function createApp(db) {
     (0, db_1.initializeDatabase)(db);
     const app = (0, express_1.default)();
@@ -59,6 +60,9 @@ function createApp(db) {
     const getTaskUseCase = new get_task_1.GetTaskUseCase({
         taskRepository,
     });
+    const listTasksUseCase = new list_task_1.ListTasksUseCase({
+        taskRepository,
+    });
     app.get("/health", (req, res) => {
         res.status(200).json({ status: "ok" });
     });
@@ -67,6 +71,7 @@ function createApp(db) {
         assignTaskUseCase,
         transitionTaskUseCase,
         getTaskUseCase,
+        listTasksUseCase,
     }));
     app.use(error_handler_1.errorHandler);
     return app;
