@@ -10,6 +10,7 @@ import { UuidGenerator } from "./shared/id-generator";
 import { SystemClock } from "./shared/clock";
 import { createTaskRoutes } from "./interface/http/task/routes";
 import { errorHandler } from "./interface/http/error-handler";
+import { AssignTaskUseCase } from "./application/task/use-cases/assign-task";
 
 export function createApp(db: Database.Database): express.Application {
   initializeDatabase(db);
@@ -32,6 +33,13 @@ export function createApp(db: Database.Database): express.Application {
     clock,
   });
 
+  const assignTaskUseCase = new AssignTaskUseCase({
+    taskRepository,
+    transactionManager,
+    idGenerator,
+    clock,
+  });
+
   app.get("/health", (req, res) => {
     res.status(200).json({ status: "ok" });
   });
@@ -39,6 +47,7 @@ export function createApp(db: Database.Database): express.Application {
   app.use(
     createTaskRoutes({
       createTaskUseCase,
+      assignTaskUseCase,
     })
   );
 

@@ -63,4 +63,19 @@ export class Task {
       updatedAt: props.now,
     });
   }
+
+  assign(assigneeId: string, now: string): Task {
+    return new Task({
+      taskId: this.taskId,
+      tenantId: this.tenantId,
+      workspaceId: this.workspaceId,
+      title: this.title,
+      priority: this.priority,
+      state: this.state,
+      assigneeId,
+      version: this.version + 1,
+      createdAt: this.createdAt,
+      updatedAt: now,
+    });
+  }
 }
