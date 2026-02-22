@@ -1,3 +1,7 @@
+import {
+  TaskEvent,
+  TaskEventType,
+} from "../../../domain/event/entities/task-event";
 import { TaskStateMachine } from "../../../domain/task/services/task-state.machine";
 import { TaskState, UserRole } from "../../../domain/task/value-objects";
 import {
@@ -9,6 +13,7 @@ import {
 import { Clock } from "../../../shared/clock";
 import { IdGenerator } from "../../../shared/id-generator";
 import { TransactionManagerPort } from "../../../shared/transaction-manager.port";
+import { TaskEventRepositoryPort } from "../../event/ports/task-event-repository.port";
 import {
   TransitionTaskRequest,
   TransitionTaskResponse,
@@ -18,6 +23,7 @@ import { TaskRepositoryPort } from "../ports/task-repository.port";
 interface TransitionTaskUseCaseDependencies {
   taskRepository: TaskRepositoryPort;
   transactionManager: TransactionManagerPort;
+  taskEventRepository: TaskEventRepositoryPort;
   stateMachine: TaskStateMachine;
   idGenerator: IdGenerator;
   clock: Clock;
@@ -26,6 +32,7 @@ interface TransitionTaskUseCaseDependencies {
 export class TransitionTaskUseCase {
   private readonly taskRepository: TaskRepositoryPort;
   private readonly transactionManager: TransactionManagerPort;
+  private readonly taskEventRepositry: TaskEventRepositoryPort;
   private readonly stateMachine: TaskStateMachine;
   private readonly idGenerator: IdGenerator;
   private readonly clock: Clock;
@@ -36,6 +43,7 @@ export class TransitionTaskUseCase {
     this.stateMachine = dependencies.stateMachine;
     this.idGenerator = dependencies.idGenerator;
     this.clock = dependencies.clock;
+    this.taskEventRepositry = dependencies.taskEventRepository;
   }
 
   private authorizeTransition(
@@ -116,6 +124,18 @@ export class TransitionTaskUseCase {
       });
 
       if (!updated) throw new ConflictError("Version Mismatch");
+
+      const taskEvent = new TaskEvent({
+        eventId: this.idGenerator.generate(),
+        taskId: transitionedTask.taskId,
+        tenantId: transitionedTask.tenantId,
+        workspaceId: transitionedTask.workspaceId,
+        eventType: TaskEventType.TASK_STATE_CHANGED,
+        payload: JSON.stringify(transitionedTask),
+        createdAt: now,
+      });
+
+      this.taskEventRepositry.create(taskEvent);
     });
 
     return {

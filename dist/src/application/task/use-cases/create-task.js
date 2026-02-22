@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.CreateTaskUseCase = void 0;
+const task_event_1 = require("../../../domain/event/entities/task-event");
 const entities_1 = require("../../../domain/task/entities");
 const value_objects_1 = require("../../../domain/task/value-objects");
 const app_error_1 = require("../../../shared/app-error");
@@ -12,6 +13,7 @@ class CreateTaskUseCase {
         this.transactionManager = dependencies.transactionManager;
         this.requestHasher = dependencies.requestHasher;
         this.idempotencyRepository = dependencies.idempotencyRepository;
+        this.taskEventRepository = dependencies.taskEventRepository;
     }
     toCreateTaskResponse(task) {
         return {
@@ -52,18 +54,29 @@ class CreateTaskUseCase {
                 return this.parseExistingRecord(existing, requestHash);
             }
         }
+        const now = this.clock.nowIsoString();
         const task = entities_1.Task.create({
             taskId: this.idGenerator.generate(),
             tenantId: request.tenantId,
             workspaceId: request.workspaceId,
             title: normalizedReqPayload.title,
             priority,
-            now: this.clock.nowIsoString(),
+            now,
         });
         const response = this.toCreateTaskResponse(task);
+        const taskEvent = new task_event_1.TaskEvent({
+            eventId: this.idGenerator.generate(),
+            taskId: task.taskId,
+            tenantId: task.tenantId,
+            workspaceId: task.workspaceId,
+            eventType: task_event_1.TaskEventType.TASK_CREATED,
+            payload: JSON.stringify(response),
+            createdAt: now,
+        });
         try {
             this.transactionManager.runInTransaction(() => {
                 this.taskRepository.create(task);
+                this.taskEventRepository.create(taskEvent);
                 if (request.idempotencyKey && requestHash) {
                     this.idempotencyRepository.save({
                         idempotencyKey: request.idempotencyKey,

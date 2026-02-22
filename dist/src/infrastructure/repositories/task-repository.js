@@ -1,9 +1,33 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.TaskRepository = void 0;
+const entities_1 = require("../../domain/task/entities");
+const value_objects_1 = require("../../domain/task/value-objects");
+const task_event_1 = require("../../domain/event/entities/task-event");
 class TaskRepository {
     constructor(db) {
         this.db = db;
+    }
+    mapRowToTask(row) {
+        return new entities_1.Task({
+            taskId: row.task_id,
+            tenantId: row.tenant_id,
+            workspaceId: row.workspace_id,
+            title: row.title,
+            priority: row.priority,
+            state: row.state,
+            assigneeId: row.assignee_id,
+            version: row.version,
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+        });
+    }
+    parsePayloadToRecord(payload) {
+        const parsed = JSON.parse(payload);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            return parsed;
+        }
+        return { value: parsed };
     }
     create(task) {
         const statement = this.db.prepare(`
@@ -21,6 +45,147 @@ class TaskRepository {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         statement.run(task.taskId, task.tenantId, task.workspaceId, task.title, task.priority, task.state, task.assigneeId, task.version, task.createdAt, task.updatedAt);
+    }
+    findById(input) {
+        const statement = this.db.prepare(`
+        SELECT
+        task_id,
+        tenant_id,
+        workspace_id,
+        title,
+        priority,
+        state,
+        assignee_id,
+        version,
+        created_at,
+        updated_at
+      FROM tasks
+      WHERE tenant_id = ? AND workspace_id = ? AND task_id = ?
+      LIMIT 1 
+    `);
+        const row = statement.get(input.tenantId, input.workspaceId, input.taskId);
+        if (!row)
+            return null;
+        return this.mapRowToTask(row);
+    }
+    assignWithVersion(input) {
+        const statement = this.db.prepare(`
+      UPDATE tasks
+      SET
+        assignee_id = ?,
+        version = ?,
+        updated_at = ?
+      WHERE tenant_id = ?
+        AND workspace_id = ?
+        AND task_id = ?
+        AND version = ?
+        AND state IN (?, ?)
+    `);
+        const result = statement.run(input.assigneeId, input.nextVersion, input.updatedAt, input.tenantId, input.workspaceId, input.taskId, input.expectedVersion, value_objects_1.TaskState.NEW, value_objects_1.TaskState.IN_PROGRESS);
+        return result.changes === 1;
+    }
+    transitionWithVersion(input) {
+        const statement = this.db.prepare(`
+        UPDATE tasks
+        SET
+            state = ?,
+            version = ?,
+            updated_at = ?
+        WHERE tenant_id = ?
+            AND workspace_id = ?
+            AND task_id = ?
+            AND version = ?
+    `);
+        const result = statement.run(input.toState, input.nextVersion, input.updatedAt, input.tenantId, input.workspaceId, input.taskId, input.expectedVersion);
+        return result.changes === 1;
+    }
+    findByIdWithTimeline(input) {
+        const statement = this.db.prepare(`
+        WITH target_task AS (
+        SELECT
+          task_id,
+          tenant_id,
+          workspace_id,
+          title,
+          priority,
+          state,
+          assignee_id,
+          version,
+          created_at,
+          updated_at
+        FROM tasks
+        WHERE task_id = ?
+        LIMIT 1
+      ),
+      timeline AS (
+        SELECT
+          te.event_id,
+          te.event_type,
+          te.payload,
+          te.created_at
+        FROM task_events te
+        JOIN target_task tt
+          ON tt.task_id = te.task_id
+        ORDER BY te.created_at DESC, te.event_id DESC
+        LIMIT 20
+      )
+      SELECT
+        tt.task_id,
+        tt.tenant_id,
+        tt.workspace_id,
+        tt.title,
+        tt.priority,
+        tt.state,
+        tt.assignee_id,
+        tt.version,
+        tt.created_at,
+        tt.updated_at,
+        COALESCE(
+          (
+            SELECT json_group_array(
+              json_object(
+                'event_id', tl.event_id,
+                'event_type', tl.event_type,
+                'payload', tl.payload,
+                'created_at', tl.created_at
+              )
+            )
+            FROM (
+              SELECT
+                event_id,
+                event_type,
+                payload,
+                created_at
+              FROM timeline
+              ORDER BY created_at DESC, event_id DESC
+            ) tl
+          ),
+          '[]'
+        ) AS timeline
+      FROM target_task tt
+      LIMIT 1
+        `);
+        const row = statement.get(input.taskId);
+        if (!row)
+            return null;
+        const task = this.mapRowToTask(row);
+        const parsedTimeline = JSON.parse(row.timeline);
+        const timeline = parsedTimeline.map((item) => {
+            const taskEvent = new task_event_1.TaskEvent({
+                eventId: item.event_id,
+                taskId: task.taskId,
+                tenantId: task.tenantId,
+                workspaceId: task.workspaceId,
+                eventType: item.event_type,
+                payload: item.payload,
+                createdAt: item.created_at,
+            });
+            return {
+                ...taskEvent,
+                payload: this.parsePayloadToRecord(taskEvent.payload),
+            };
+        });
+        return Object.assign(task, { timeline });
     }
 }
 exports.TaskRepository = TaskRepository;

@@ -1,3 +1,7 @@
+import {
+  TaskEvent,
+  TaskEventType,
+} from "../../../domain/event/entities/task-event";
 import { TaskState, UserRole } from "../../../domain/task/value-objects";
 import {
   AuthorizationError,
@@ -7,12 +11,14 @@ import {
 import { Clock } from "../../../shared/clock";
 import { IdGenerator } from "../../../shared/id-generator";
 import { TransactionManagerPort } from "../../../shared/transaction-manager.port";
+import { TaskEventRepositoryPort } from "../../event/ports/task-event-repository.port";
 import { AssignTaskRequest, AssignTaskResponse } from "../dto/assign-task.dto";
 import { TaskRepositoryPort } from "../ports/task-repository.port";
 
 interface AssignTaskUseCaseDependencies {
   taskRepository: TaskRepositoryPort;
   transactionManager: TransactionManagerPort;
+  taskEventRepository: TaskEventRepositoryPort;
   idGenerator: IdGenerator;
   clock: Clock;
 }
@@ -20,12 +26,14 @@ interface AssignTaskUseCaseDependencies {
 export class AssignTaskUseCase {
   private readonly taskRepository: TaskRepositoryPort;
   private readonly transactionManager: TransactionManagerPort;
+  private readonly taskEventRepository: TaskEventRepositoryPort;
   private readonly idGenerator: IdGenerator;
   private readonly clock: Clock;
 
   constructor(dependencies: AssignTaskUseCaseDependencies) {
     this.taskRepository = dependencies.taskRepository;
     this.transactionManager = dependencies.transactionManager;
+    this.taskEventRepository = dependencies.taskEventRepository;
     this.idGenerator = dependencies.idGenerator;
     this.clock = dependencies.clock;
   }
@@ -60,6 +68,18 @@ export class AssignTaskUseCase {
 
     const now = this.clock.nowIsoString();
     const assignedTask = existingTask.assign(request.assigneeId, now);
+    const response = {
+      task_id: assignedTask.taskId,
+      tenant_id: assignedTask.tenantId,
+      workspace_id: assignedTask.workspaceId,
+      title: assignedTask.title,
+      priority: assignedTask.priority,
+      state: assignedTask.state,
+      assignee_id: assignedTask.assigneeId,
+      version: assignedTask.version,
+      created_at: assignedTask.createdAt,
+      updated_at: assignedTask.updatedAt,
+    };
 
     this.transactionManager.runInTransaction(() => {
       const isUpdated = this.taskRepository.assignWithVersion({
@@ -75,19 +95,20 @@ export class AssignTaskUseCase {
       if (!isUpdated) {
         throw new ConflictError("Version mismatch");
       }
+
+      const taskEvent = new TaskEvent({
+        eventId: this.idGenerator.generate(),
+        taskId: existingTask.taskId,
+        tenantId: existingTask.tenantId,
+        workspaceId: existingTask.workspaceId,
+        eventType: TaskEventType.TASK_ASSIGNED,
+        payload: JSON.stringify(response),
+        createdAt: now,
+      });
+
+      this.taskEventRepository.create(taskEvent);
     });
 
-    return {
-      task_id: assignedTask.taskId,
-      tenant_id: assignedTask.tenantId,
-      workspace_id: assignedTask.workspaceId,
-      title: assignedTask.title,
-      priority: assignedTask.priority,
-      state: assignedTask.state,
-      assignee_id: assignedTask.assigneeId,
-      version: assignedTask.version,
-      created_at: assignedTask.createdAt,
-      updated_at: assignedTask.updatedAt,
-    };
+    return response;
   }
 }

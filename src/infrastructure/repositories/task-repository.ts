@@ -2,11 +2,14 @@ import Database from "better-sqlite3";
 import {
   AssignTaskWithVersionInput,
   FindTaskByIdInput,
+  FindTaskByIdWithTimelineInput,
   TaskRepositoryPort,
   TransitionTaskWithVersionInput,
 } from "../../application/task/ports/task-repository.port";
 import { Task } from "../../domain/task/entities";
 import { TaskState } from "../../domain/task/value-objects";
+import { TaskEvent } from "../../domain/event/entities/task-event";
+import { TaskWithTimeline } from "../../application/task/dto/get-task.dto";
 
 interface TaskRow {
   task_id: string;
@@ -19,6 +22,17 @@ interface TaskRow {
   version: number;
   created_at: string;
   updated_at: string;
+}
+
+interface TaskWithTimelineRow extends TaskRow {
+  timeline: string; // JSON string from SQL
+}
+
+interface TimelineItemRow {
+  event_id: string;
+  event_type: "TaskCreated" | "TaskAssigned" | "TaskStateChanged";
+  payload: string;
+  created_at: string;
 }
 
 export class TaskRepository implements TaskRepositoryPort {
@@ -41,6 +55,15 @@ export class TaskRepository implements TaskRepositoryPort {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     });
+  }
+
+  private parsePayloadToRecord(payload: string): Record<string, unknown> {
+    const parsed = JSON.parse(payload) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+
+    return { value: parsed };
   }
 
   create(task: Task): void {
@@ -155,5 +178,101 @@ export class TaskRepository implements TaskRepositoryPort {
     );
 
     return result.changes === 1;
+  }
+
+  findByIdWithTimeline(
+    input: FindTaskByIdWithTimelineInput
+  ): TaskWithTimeline | null {
+    const statement = this.db.prepare(`
+        WITH target_task AS (
+        SELECT
+          task_id,
+          tenant_id,
+          workspace_id,
+          title,
+          priority,
+          state,
+          assignee_id,
+          version,
+          created_at,
+          updated_at
+        FROM tasks
+        WHERE task_id = ?
+        LIMIT 1
+      ),
+      timeline AS (
+        SELECT
+          te.event_id,
+          te.event_type,
+          te.payload,
+          te.created_at
+        FROM task_events te
+        JOIN target_task tt
+          ON tt.task_id = te.task_id
+        ORDER BY te.created_at DESC, te.event_id DESC
+        LIMIT 20
+      )
+      SELECT
+        tt.task_id,
+        tt.tenant_id,
+        tt.workspace_id,
+        tt.title,
+        tt.priority,
+        tt.state,
+        tt.assignee_id,
+        tt.version,
+        tt.created_at,
+        tt.updated_at,
+        COALESCE(
+          (
+            SELECT json_group_array(
+              json_object(
+                'event_id', tl.event_id,
+                'event_type', tl.event_type,
+                'payload', tl.payload,
+                'created_at', tl.created_at
+              )
+            )
+            FROM (
+              SELECT
+                event_id,
+                event_type,
+                payload,
+                created_at
+              FROM timeline
+              ORDER BY created_at DESC, event_id DESC
+            ) tl
+          ),
+          '[]'
+        ) AS timeline
+      FROM target_task tt
+      LIMIT 1
+        `);
+
+    const row = statement.get(input.taskId) as TaskWithTimelineRow | undefined;
+
+    if (!row) return null;
+
+    const task = this.mapRowToTask(row);
+    const parsedTimeline = JSON.parse(row.timeline) as TimelineItemRow[];
+
+    const timeline = parsedTimeline.map((item) => {
+      const taskEvent = new TaskEvent({
+        eventId: item.event_id,
+        taskId: task.taskId,
+        tenantId: task.tenantId,
+        workspaceId: task.workspaceId,
+        eventType: item.event_type,
+        payload: item.payload,
+        createdAt: item.created_at,
+      });
+
+      return {
+        ...taskEvent,
+        payload: this.parsePayloadToRecord(taskEvent.payload),
+      };
+    });
+
+    return Object.assign(task, { timeline });
   }
 }

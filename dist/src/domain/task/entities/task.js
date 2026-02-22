@@ -30,5 +30,33 @@ class Task {
             updatedAt: props.now,
         });
     }
+    assign(assigneeId, now) {
+        return new Task({
+            taskId: this.taskId,
+            tenantId: this.tenantId,
+            workspaceId: this.workspaceId,
+            title: this.title,
+            priority: this.priority,
+            state: this.state,
+            assigneeId,
+            version: this.version + 1,
+            createdAt: this.createdAt,
+            updatedAt: now,
+        });
+    }
+    transitionTo(toState, now) {
+        return new Task({
+            taskId: this.taskId,
+            tenantId: this.tenantId,
+            workspaceId: this.workspaceId,
+            title: this.title,
+            priority: this.priority,
+            state: toState,
+            assigneeId: this.assigneeId,
+            version: this.version + 1,
+            createdAt: this.createdAt,
+            updatedAt: now,
+        });
+    }
 }
 exports.Task = Task;

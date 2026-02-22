@@ -1,9 +1,14 @@
+import {
+  TaskEvent,
+  TaskEventType,
+} from "../../../domain/event/entities/task-event";
 import { Task } from "../../../domain/task/entities";
 import { TaskPriority } from "../../../domain/task/value-objects";
 import { ConflictError } from "../../../shared/app-error";
 import { Clock } from "../../../shared/clock";
 import { IdGenerator } from "../../../shared/id-generator";
 import { TransactionManagerPort } from "../../../shared/transaction-manager.port";
+import { TaskEventRepositoryPort } from "../../event/ports/task-event-repository.port";
 import {
   IdempotencyRecord,
   IdempotencyRepositoryPort,
@@ -19,6 +24,7 @@ import { TaskRepositoryPort } from "../ports/task-repository.port";
 interface CreateTaskUseCaseDependencies {
   taskRepository: TaskRepositoryPort;
   idempotencyRepository: IdempotencyRepositoryPort;
+  taskEventRepository: TaskEventRepositoryPort;
   transactionManager: TransactionManagerPort;
   requestHasher: RequestHasher;
   idGenerator: IdGenerator;
@@ -31,6 +37,7 @@ export class CreateTaskUseCase {
   private readonly transactionManager: TransactionManagerPort;
   private readonly requestHasher: RequestHasher;
   private readonly idempotencyRepository: IdempotencyRepositoryPort;
+  private readonly taskEventRepository: TaskEventRepositoryPort;
 
   constructor(dependencies: CreateTaskUseCaseDependencies) {
     this.taskRepository = dependencies.taskRepository;
@@ -39,6 +46,7 @@ export class CreateTaskUseCase {
     this.transactionManager = dependencies.transactionManager;
     this.requestHasher = dependencies.requestHasher;
     this.idempotencyRepository = dependencies.idempotencyRepository;
+    this.taskEventRepository = dependencies.taskEventRepository;
   }
 
   private toCreateTaskResponse(task: Task): CreateTaskResponse {
@@ -95,20 +103,32 @@ export class CreateTaskUseCase {
       }
     }
 
+    const now = this.clock.nowIsoString();
     const task = Task.create({
       taskId: this.idGenerator.generate(),
       tenantId: request.tenantId,
       workspaceId: request.workspaceId,
       title: normalizedReqPayload.title,
       priority,
-      now: this.clock.nowIsoString(),
+      now,
     });
 
     const response = this.toCreateTaskResponse(task);
 
+    const taskEvent = new TaskEvent({
+      eventId: this.idGenerator.generate(),
+      taskId: task.taskId,
+      tenantId: task.tenantId,
+      workspaceId: task.workspaceId,
+      eventType: TaskEventType.TASK_CREATED,
+      payload: JSON.stringify(response),
+      createdAt: now,
+    });
+
     try {
       this.transactionManager.runInTransaction(() => {
         this.taskRepository.create(task);
+        this.taskEventRepository.create(taskEvent);
 
         if (request.idempotencyKey && requestHash) {
           this.idempotencyRepository.save({

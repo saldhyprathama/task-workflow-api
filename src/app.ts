@@ -13,6 +13,8 @@ import { errorHandler } from "./interface/http/error-handler";
 import { AssignTaskUseCase } from "./application/task/use-cases/assign-task";
 import { TransitionTaskUseCase } from "./application/task/use-cases/transition-task";
 import { TaskStateMachine } from "./domain/task/services/task-state.machine";
+import { TaskEventRepository } from "./infrastructure/repositories/task-event-repository";
+import { GetTaskUseCase } from "./application/task/use-cases/get-task";
 
 export function createApp(db: Database.Database): express.Application {
   initializeDatabase(db);
@@ -26,11 +28,13 @@ export function createApp(db: Database.Database): express.Application {
   const idGenerator = new UuidGenerator();
   const clock = new SystemClock();
   const stateMachine = new TaskStateMachine();
+  const taskEventRepository = new TaskEventRepository(db);
 
   const createTaskUseCase = new CreateTaskUseCase({
     taskRepository,
     idempotencyRepository,
     transactionManager,
+    taskEventRepository,
     requestHasher,
     idGenerator,
     clock,
@@ -39,6 +43,7 @@ export function createApp(db: Database.Database): express.Application {
   const assignTaskUseCase = new AssignTaskUseCase({
     taskRepository,
     transactionManager,
+    taskEventRepository,
     idGenerator,
     clock,
   });
@@ -46,9 +51,14 @@ export function createApp(db: Database.Database): express.Application {
   const transitionTaskUseCase = new TransitionTaskUseCase({
     taskRepository,
     transactionManager,
+    taskEventRepository,
     stateMachine,
     idGenerator,
     clock,
+  });
+
+  const getTaskUseCase = new GetTaskUseCase({
+    taskRepository,
   });
 
   app.get("/health", (req, res) => {
@@ -60,6 +70,7 @@ export function createApp(db: Database.Database): express.Application {
       createTaskUseCase,
       assignTaskUseCase,
       transitionTaskUseCase,
+      getTaskUseCase,
     })
   );
 

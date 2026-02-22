@@ -15,6 +15,11 @@ const id_generator_1 = require("./shared/id-generator");
 const clock_1 = require("./shared/clock");
 const routes_1 = require("./interface/http/task/routes");
 const error_handler_1 = require("./interface/http/error-handler");
+const assign_task_1 = require("./application/task/use-cases/assign-task");
+const transition_task_1 = require("./application/task/use-cases/transition-task");
+const task_state_machine_1 = require("./domain/task/services/task-state.machine");
+const task_event_repository_1 = require("./infrastructure/repositories/task-event-repository");
+const get_task_1 = require("./application/task/use-cases/get-task");
 function createApp(db) {
     (0, db_1.initializeDatabase)(db);
     const app = (0, express_1.default)();
@@ -25,19 +30,43 @@ function createApp(db) {
     const requestHasher = new request_hasher_1.Sha256RequestHasher();
     const idGenerator = new id_generator_1.UuidGenerator();
     const clock = new clock_1.SystemClock();
+    const stateMachine = new task_state_machine_1.TaskStateMachine();
+    const taskEventRepository = new task_event_repository_1.TaskEventRepository(db);
     const createTaskUseCase = new create_task_1.CreateTaskUseCase({
         taskRepository,
         idempotencyRepository,
         transactionManager,
+        taskEventRepository,
         requestHasher,
         idGenerator,
         clock,
+    });
+    const assignTaskUseCase = new assign_task_1.AssignTaskUseCase({
+        taskRepository,
+        transactionManager,
+        taskEventRepository,
+        idGenerator,
+        clock,
+    });
+    const transitionTaskUseCase = new transition_task_1.TransitionTaskUseCase({
+        taskRepository,
+        transactionManager,
+        taskEventRepository,
+        stateMachine,
+        idGenerator,
+        clock,
+    });
+    const getTaskUseCase = new get_task_1.GetTaskUseCase({
+        taskRepository,
     });
     app.get("/health", (req, res) => {
         res.status(200).json({ status: "ok" });
     });
     app.use((0, routes_1.createTaskRoutes)({
         createTaskUseCase,
+        assignTaskUseCase,
+        transitionTaskUseCase,
+        getTaskUseCase,
     }));
     app.use(error_handler_1.errorHandler);
     return app;
